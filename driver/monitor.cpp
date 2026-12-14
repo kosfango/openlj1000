@@ -7,6 +7,9 @@
 #include <winioctl.h>
 #include <usbprint.h>
 #include "lj1005/firmware.hpp"
+#include "completion_backend.hpp"
+#include "lj1005/pjl.hpp"
+#include <atomic>
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -58,6 +61,10 @@ namespace {
         std::mutex mutex;
         bool usb = false;
         bool active = false;
+        bool failed = false;
+        std::wstring name;
+        std::string token;
+        std::unique_ptr<Lj1005::CompletionBackend> completion;
     };
 
     bool IsUsbPort(std::wstring_view name) {
@@ -108,6 +115,29 @@ namespace {
         }
     }
 
+    void WriteCommand(Port& p, const std::string& command) {
+        WriteAll(p, {reinterpret_cast<const BYTE*>(command.data()), command.size()});
+    }
+
+    bool WaitForStatus(Port& p, bool setup) {
+        using namespace Lj1005::Runtime;
+        Lj1005::PjlJobStatus status(p.token);
+        const auto deadline = GetTickCount64() + (setup ? SETUP_ECHO_TIMEOUT_MS : COMPLETION_TIMEOUT_MS);
+        while (GetTickCount64() < deadline) {
+            if (p.completion->IsCancelled())
+                return false;
+            const auto bytes = p.completion->Read();
+            status.Feed(bytes);
+            if (setup && status.IsSetupReady())
+                return true;
+            if (!setup && status.GetCompletion())
+                return !status.GetCompletion()->cancelled;
+            if (bytes.empty())
+                Sleep(COMPLETION_POLL_MS);
+        }
+        return false;
+    }
+
     BOOL WINAPI OpenPortEx(HANDLE instance, HANDLE lowerInstance, LPWSTR name, LPWSTR, PHANDLE out, MONITOR2* lower) {
         if (out)
             *out = nullptr;
@@ -119,6 +149,7 @@ namespace {
             if (!p->lower.pfnOpenPort || !p->lower.pfnStartDocPort || !p->lower.pfnWritePort ||
                 !p->lower.pfnEndDocPort || !p->lower.pfnClosePort)
                 Fail(ERROR_INVALID_PRINT_MONITOR);
+            p->name = name;
             p->usb = IsUsbPort(name);
             if (!p->usb && std::wstring_view(name) != L"FILE:")
                 Fail(ERROR_UNKNOWN_PORT);
@@ -140,14 +171,25 @@ namespace {
             Checked(p.lower.pfnStartDocPort(p.handle, printer, job, level, info));
             try {
                 const auto* doc = reinterpret_cast<DOC_INFO_1W*>(info);
-                if (p.usb && (!doc->pOutputFile || !*doc->pOutputFile)) {
+                const bool physical = p.usb && (!doc->pOutputFile || !*doc->pOutputFile);
+                p.failed = false;
+                p.token.clear();
+                p.completion = Lj1005::CreateCompletionBackend(physical ? p.name : L"FILE:", p.handle, p.lower, printer, job);
+                if (physical) {
                     Lj1005::EnsureFirmware({[&] { return Identify(p); }, LoadFirmware,
                                             [&](auto bytes) { WriteAll(p, bytes); },
                                             [] { Sleep(Lj1005::Runtime::FIRMWARE_POLL_MS); }});
+                    static std::atomic<unsigned long long> sequence{0};
+                    p.token = "ol1000-" + std::to_string(job) + "-" + std::to_string(GetTickCount64()) +
+                              "-" + std::to_string(++sequence);
+                    WriteCommand(p, Lj1005::PjlBeginJob(p.token));
+                    if (!WaitForStatus(p, true))
+                        Fail(ERROR_TIMEOUT);
                 }
                 p.active = true;
             }
             catch (...) {
+                p.completion.reset();
                 p.lower.pfnEndDocPort(p.handle);
                 throw;
             }
@@ -162,7 +204,16 @@ namespace {
             std::lock_guard lock(p.mutex);
             if (!p.active || !written || (!bytes && size))
                 Fail(ERROR_INVALID_PARAMETER);
-            Checked(p.lower.pfnWritePort(p.handle, bytes, size, written));
+            if (p.failed)
+                Fail(ERROR_WRITE_FAULT);
+            if (!p.lower.pfnWritePort(p.handle, bytes, size, written)) {
+                p.failed = true;
+                Fail(GetLastError());
+            }
+            if (*written > size || (size && !*written)) {
+                p.failed = true;
+                Fail(ERROR_WRITE_FAULT);
+            }
         });
     }
     BOOL WINAPI EndDocPort(HANDLE handle) {
@@ -172,7 +223,23 @@ namespace {
             if (!p.active)
                 Fail(ERROR_INVALID_PRINTER_STATE);
             p.active = false;
+            bool finished = !p.failed;
+            if (finished && !p.token.empty()) {
+                // A status failure after submission must not replay the document.
+                finished = false;
+                try {
+                    WriteCommand(p, Lj1005::PjlEndJob(p.token));
+                    finished = WaitForStatus(p, false);
+                } catch (const std::exception& e) {
+                    OutputDebugStringA(e.what());
+                } catch (const Error&) {
+                    OutputDebugStringA("OpenLJ1000: USB job completion unavailable");
+                }
+            }
+            auto completion = std::move(p.completion);
             Checked(p.lower.pfnEndDocPort(p.handle));
+            if (finished)
+                completion->Acknowledge();
         });
     }
     BOOL WINAPI ClosePort(HANDLE handle) {
