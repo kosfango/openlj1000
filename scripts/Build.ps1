@@ -68,7 +68,7 @@ $tempArchive = Join-Path $stage.FullName 'release.zip'
 $cert = Get-Item "Cert:\CurrentUser\My\$SignerThumbprint"
 $zip = [IO.Compression.ZipFile]::Open($tempArchive, 'Create')
 try {
-    foreach ($relative in 'Install.ps1','scripts/Get-Firmware.ps1','README.md','README.en.md','LICENSE') {
+    foreach ($relative in 'Install.ps1','scripts/Get-Firmware.ps1','README.md','README.ru.md','LICENSE') {
         $source = Join-Path $root $relative
         if ($relative.EndsWith('.ps1')) {
             $copy = Join-Path $stage.FullName (Split-Path $relative -Leaf)
