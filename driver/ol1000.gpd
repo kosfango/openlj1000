@@ -1,0 +1,152 @@
+*% SPDX-License-Identifier: GPL-2.0-or-later
+*% See LICENSE in the repository root for license terms.
+*GPDFileVersion: "1.0"
+*GPDSpecVersion: "1.0"
+*ModelName: "HP LaserJet 1000 (OpenLJ1000)"
+*MasterUnits: PAIR(600, 600)
+*ResourceDLL: "unires.dll"
+*Include: "stdnames.gpd"
+*PrinterType: PAGE
+*MaxCopies: 1
+*XMoveUnit: 600
+*YMoveUnit: 600
+*RasterSendAllData?: TRUE
+*OptimizeLeftBound?: FALSE
+*OutputDataFormat: H_BYTE
+*SendMultipleRows?: FALSE
+*CursorXAfterSendBlockData: AT_CURSOR_X_ORIGIN
+*CursorYAfterSendBlockData: AUTO_INCREMENT
+*Feature: Orientation
+{
+    *Name: "Orientation"
+    *DefaultOption: PORTRAIT
+    *Option: PORTRAIT
+    {
+        *Name: "Portrait"
+    }
+    *Option: LANDSCAPE_CC270
+    {
+        *Name: "Landscape"
+    }
+}
+*Feature: Resolution
+{
+    *Name: "Resolution"
+    *DefaultOption: DPI600
+    *Option: DPI600
+    {
+        *Name: "600 dpi"
+        *DPI: PAIR(600, 600)
+        *TextDPI: PAIR(600, 600)
+        *SpotDiameter: 100
+        *PinsPerPhysPass: 1
+        *PinsPerLogPass: 1
+    }
+    *Option: DPI300
+    {
+        *Name: "300 dpi"
+        *DPI: PAIR(300, 300)
+        *TextDPI: PAIR(300, 300)
+        *SpotDiameter: 100
+        *PinsPerPhysPass: 1
+        *PinsPerLogPass: 1
+    }
+}
+*Feature: PaperSize
+{
+    *Name: "Paper size"
+    *DefaultOption: A4
+    *Option: A4
+    {
+        *Name: "A4"
+        *PageDimensions: PAIR(4960, 7016)
+        *PrintableArea: PAIR(4770, 6826)
+        *PrintableOrigin: PAIR(95, 95)
+        *Switch: Resolution
+        {
+            *Case: DPI300
+            {
+                *% 2368 x 3409 output dots expressed in 600 dpi master units.
+                *PrintableArea: PAIR(4736, 6818)
+                *PrintableOrigin: PAIR(96, 96)
+            }
+        }
+    }
+    *Option: LETTER
+    {
+        *Name: "Letter"
+        *PageDimensions: PAIR(5100, 6600)
+        *% Geometry reported by the original HP Windows XP driver at 600 dpi.
+        *PrintableArea: PAIR(4896, 6396)
+        *PrintableOrigin: PAIR(102, 102)
+        *Switch: Resolution
+        {
+            *Case: DPI300
+            {
+                *% 2432 x 3198 output dots expressed in 600 dpi master units.
+                *PrintableArea: PAIR(4864, 6396)
+            }
+        }
+    }
+}
+*Feature: ColorMode
+{
+    *Name: "Color mode"
+    *DefaultOption: Mono
+    *Option: Mono
+    {
+        *Name: "Monochrome"
+        *Color?: FALSE
+        *DevNumOfPlanes: 1
+        *DevBPP: 1
+        *DrvBPP: 1
+    }
+}
+*Command: CmdStartDoc
+{
+    *Order: JOB_SETUP.1
+    *CallbackID: 1
+}
+*Command: CmdStartPage
+{
+    *Order: PAGE_SETUP.1
+    *CallbackID: 2
+}
+*Command: CmdEndPage
+{
+    *Order: PAGE_FINISH.1
+    *CallbackID: 3
+}
+*Command: CmdEndDoc
+{
+    *Order: JOB_FINISH.1
+    *CallbackID: 4
+}
+*Command: CmdSendBlockData
+{
+    *Cmd: ""
+}
+*Command: CmdCR
+{
+    *Cmd: ""
+}
+*Command: CmdLF
+{
+    *Cmd: ""
+}
+*Command: CmdFF
+{
+    *Cmd: ""
+}
+*Command: CmdXMoveAbsolute
+{
+    *CallbackID: 5
+    *Params: LIST(DestX)
+}
+*Command: CmdYMoveAbsolute
+{
+    *CallbackID: 6
+    *Params: LIST(DestY)
+}
+
+

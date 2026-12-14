@@ -1,0 +1,57 @@
+; SPDX-License-Identifier: GPL-2.0-or-later
+; See LICENSE in the repository root for license terms.
+; Package-aware Type 3 driver. The generated catalog must be signed before deployment.
+[Version]
+Signature="$Windows NT$"
+Provider=%Provider%
+ClassGUID={4D36E979-E325-11CE-BFC1-08002BE10318}
+Class=Printer
+DriverVer=12/14/2026,1.0.0.0
+CatalogFile=ol1000.cat
+DriverIsolation=2
+PnpLockdown=1
+
+[Manufacturer]
+%Provider%=Models,NTamd64
+
+[Models.NTamd64]
+%Model%=Install,USBPRINT\Hewlett-Packardhp_La85C5
+
+[Install]
+CopyFiles=DriverFiles,MonitorFiles
+LanguageMonitor="OpenLJ1000 USB Firmware Monitor,ol1000monitor.dll"
+DataFile=ol1000.gpd
+DefaultDataType=RAW
+CoreDriverSections="{D20EA372-DD35-4950-9ED8-A6335AFE79F0},UNIDRV.OEM,UNIDRV_DATA,TTFSUB.OEM"
+
+[PrinterPackageInstallation.amd64]
+PackageAware=TRUE
+CoreDriverDependencies={D20EA372-DD35-4950-9ED8-A6335AFE79F0}
+
+[DriverFiles]
+ol1000.gpd
+ol1000.ini
+ol1000render.dll
+
+[MonitorFiles]
+ol1000monitor.dll,,,0x00000020
+
+
+[DestinationDirs]
+DriverFiles=66000
+MonitorFiles=66002
+
+[SourceDisksNames]
+1=%Disk%,,,
+
+[SourceDisksFiles]
+ol1000.gpd=1
+ol1000.ini=1
+ol1000render.dll=1
+ol1000monitor.dll=1
+
+[Strings]
+Provider="OpenLJ1000"
+Model="HP LaserJet 1000 (OpenLJ1000)"
+Disk="HP LaserJet 1000 (OpenLJ1000)"
+

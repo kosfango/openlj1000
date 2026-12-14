@@ -1,0 +1,7 @@
+/build/
+/package/
+/release/
+/legacy-backup/
+*.img
+*.pfx
+*.p12
