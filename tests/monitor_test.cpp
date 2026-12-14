@@ -118,7 +118,7 @@ int wmain(int argc, wchar_t** argv) {
         auto start = [&] { return api->pfnStartDocPort(port,printer,1,1,reinterpret_cast<LPBYTE>(&doc)); };
         auto acks = reinterpret_cast<DWORD (WINAPI*)()>(GetProcAddress(module, "TestAcknowledgements"));
         Require(acks != nullptr, "completion test API");
-        Require(start() && usb.ready && usb.received.size() > usb.image.size() &&
+        Require(start() && usb.ready && usb.received.size() == usb.image.size() &&
                 std::equal(usb.image.begin(), usb.image.end(), usb.received.begin()), "cold start and partial writes");
         BYTE job[] = {'J','Z','J','Z'};
         DWORD written{};
@@ -126,15 +126,25 @@ int wmain(int argc, wchar_t** argv) {
         Require(api->pfnEndDocPort(port) && usb.reads == 3 && acks() == 1, "end job after matching status");
         usb.received.clear();
         Require(start() && usb.received.size() < usb.image.size() && api->pfnEndDocPort(port) && acks() == 2, "warm start");
+        usb.received.clear();
+        Require(start(), "density start");
+        const std::string prefix = "\x1b%-12345X@PJL SET DENSITY=63\r\n@PJL ENTER LANGUAGE=ZJS\r\nJZJZ";
+        for (BYTE byte : prefix)
+            Require(api->pfnWritePort(port, &byte, 1, &written) && written == 1, "fragmented density prefix");
+        const std::string wire(usb.received.begin(), usb.received.end());
+        Require(wire.find("@PJL SET DENSITY=63\r\n@PJL ECHO READY-") != std::string::npos &&
+                wire.find("@PJL ENTER") == wire.rfind("@PJL ENTER") && wire.ends_with("ZJS\r\nJZJZ"),
+                "one language switch inside named print job");
+        Require(api->pfnEndDocPort(port) && acks() == 3, "density completion");
         usb.rejectEnd = true;
-        Require(start() && api->pfnEndDocPort(port) && acks() == 2, "never acknowledge a missing end status");
+        Require(start() && api->pfnEndDocPort(port) && acks() == 3, "never acknowledge a missing end status");
         usb.received.clear();
         usb.model = "different printer";
         Require(!start() && !usb.active && usb.received.empty(), "wrong model");
         auto queries = usb.queries;
         wchar_t output[] = L"capture.prn";
         doc.pOutputFile = output;
-        Require(start() && api->pfnEndDocPort(port) && queries == usb.queries && acks() == 3, "print to file");
+        Require(start() && api->pfnEndDocPort(port) && queries == usb.queries && acks() == 4, "print to file");
         Require(usb.starts == usb.ends && api->pfnClosePort(port), "port cleanup");
         api->pfnShutdown(monitor);
         FreeLibrary(module);

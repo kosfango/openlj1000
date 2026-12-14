@@ -14,8 +14,11 @@
 #include <initguid.h>
 #include <prcomoem.h>
 #include "lj1005/protocol.hpp"
+#include "lj1005/density.hpp"
 #include "alignment_devmode.hpp"
 #include <algorithm>
+#include <array>
+#include <string>
 #include <atomic>
 #include <cstring>
 #include <memory>
@@ -30,6 +33,9 @@ namespace {
     constexpr DWORD END_DOCUMENT_COMMAND = 4;
     constexpr DWORD SET_COLUMN_COMMAND = 5;
     constexpr DWORD SET_ROW_COMMAND = 6;
+    // Paired with the CmdSelect callbacks in ol1000.gpd.
+    constexpr DWORD ECONOMODE_OFF_COMMAND = 7, ECONOMODE_ON_COMMAND = 8;
+    constexpr DWORD FIRST_DENSITY_COMMAND = 9;
     constexpr std::size_t SCANLINE_ALIGNMENT_BYTES = 4;
     constexpr ULONG BLACK_PALETTE_INDEX = 0; // GDI monochrome surface palette.
 
@@ -39,6 +45,7 @@ namespace {
         Lj1005::Alignment::Shift shift;
         PFN_DrvTextOut textOut = nullptr;
         bool blackText = false;
+        unsigned densityLevel = 3;
         std::uint32_t outputWidth = 0, outputHeight = 0;
         std::uint32_t originX = 0, originY = 0;
         std::uint32_t row = 0, page = 0;
@@ -211,6 +218,8 @@ namespace {
             auto& next = *static_cast<Device*>(newDev->pdevOEM);
             if (old.inPage)
                 return E_FAIL;
+            if (old.inDocument)
+                next.densityLevel = old.densityLevel;
             next.page = old.page;
             next.inDocument = old.inDocument;
             next.failed = old.failed;
@@ -239,7 +248,14 @@ namespace {
             auto& d = *static_cast<Device*>(dev->pdevOEM);
             try {
                 HRESULT hr = S_OK;
-                if (id == START_DOCUMENT_COMMAND) {
+                if (id >= FIRST_DENSITY_COMMAND && id < FIRST_DENSITY_COMMAND + Lj1005::PrintDensities.size()) {
+                    if (!d.inDocument)
+                        d.densityLevel = id - FIRST_DENSITY_COMMAND + 1;
+                }
+                else if (id == ECONOMODE_OFF_COMMAND || id == ECONOMODE_ON_COMMAND) {
+                    d.options.economode = id == ECONOMODE_ON_COMMAND;
+                }
+                else if (id == START_DOCUMENT_COMMAND) {
                     // Unidrv repeats DOC_SETUP after ResetDC. ResetPDEV carries the
                     // active document across: never inject another JZJZ/START_DOC.
                     if (d.inDocument)
@@ -248,7 +264,11 @@ namespace {
                     d.failed = false;
                     d.inPage = false;
                     d.inDocument = true;
-                    hr = Spool(dev, Lj1005::BeginDocument());
+                    // Density is a job-scoped PJL setting. Keep it outside every ZjStream page.
+                    const auto prefix = Lj1005::DensityPrefix(Lj1005::PrintDensities[d.densityLevel - 1]);
+                    auto document = Lj1005::BeginDocument();
+                    document.insert(document.begin(), prefix.begin(), prefix.end());
+                    hr = Spool(dev, std::move(document));
                 }
                 else if (id == START_PAGE_COMMAND) {
                     if (!d.inDocument || d.inPage || d.failed)
@@ -264,6 +284,7 @@ namespace {
                     }
                     auto sheet = Lj1005::PlaceOnSheet(d.raster, d.outputWidth, d.outputHeight, d.originX, d.originY,
                                                       d.shift.x, d.shift.y);
+                    Lj1005::AdjustPrintDensity(sheet, d.densityLevel);
                     hr = Spool(dev, Lj1005::EncodePage(sheet, d.options, ++d.page));
                     d.inPage = false;
                 }

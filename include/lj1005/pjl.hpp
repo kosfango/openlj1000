@@ -7,7 +7,7 @@
 #include <string_view>
 
 namespace Lj1005 {
-    std::string PjlBeginJob(std::string_view token);
+    std::string PjlBeginJob(std::string_view token, std::optional<unsigned> density);
     std::string PjlEndJob(std::string_view token);
 
     struct JobCompletion {

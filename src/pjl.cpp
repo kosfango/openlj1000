@@ -29,10 +29,11 @@ namespace Lj1005 {
         }
     }
 
-    std::string PjlBeginJob(std::string_view token) {
+    std::string PjlBeginJob(std::string_view token, std::optional<unsigned> density) {
         ValidateToken(token);
+        const auto setting = density ? "@PJL SET DENSITY=" + std::to_string(*density) + "\r\n" : "";
         return "\x1b%-12345X@PJL\r\n@PJL USTATUS JOB=ON\r\n@PJL JOB NAME=\"" + std::string(token) +
-               "\"\r\n@PJL ECHO READY-" + std::string(token) + "\r\n@PJL ENTER LANGUAGE=ZJS\r\n";
+               "\"\r\n" + setting + "@PJL ECHO READY-" + std::string(token) + "\r\n@PJL ENTER LANGUAGE=ZJS\r\n";
     }
 
     std::string PjlEndJob(std::string_view token) {

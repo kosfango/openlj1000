@@ -1,0 +1,31 @@
+﻿// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma code_page(65001)
+#include <windows.h>
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+STRINGTABLE
+BEGIN
+    100 "Toner saving (EconoMode)"
+    101 "Off"
+    102 "On"
+    103 "Print density"
+    104 "1 - Lightest"
+    105 "2 - Light"
+    106 "3 - Normal"
+    107 "4 - Dark"
+    108 "5 - Darkest"
+END
+
+LANGUAGE LANG_RUSSIAN, SUBLANG_DEFAULT
+STRINGTABLE
+BEGIN
+    100 "Экономия тонера (EconoMode)"
+    101 "Выкл."
+    102 "Вкл."
+    103 "Плотность печати"
+    104 "1 — самая светлая"
+    105 "2 — светлая"
+    106 "3 — обычная"
+    107 "4 — тёмная"
+    108 "5 — самая тёмная"
+END

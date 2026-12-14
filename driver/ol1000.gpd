@@ -1,10 +1,10 @@
 *% SPDX-License-Identifier: GPL-2.0-or-later
 *% See LICENSE in the repository root for license terms.
-*GPDFileVersion: "1.0"
+*GPDFileVersion: "1.2"
 *GPDSpecVersion: "1.0"
 *ModelName: "HP LaserJet 1000 (OpenLJ1000)"
 *MasterUnits: PAIR(600, 600)
-*ResourceDLL: "unires.dll"
+*ResourceDLL: "ol1000render.dll"
 *Include: "stdnames.gpd"
 *PrinterType: PAGE
 *MaxCopies: 1
@@ -102,9 +102,82 @@
         *DrvBPP: 1
     }
 }
+*Feature: EconoMode
+{
+    *rcNameID: 100
+    *DefaultOption: Off
+    *Option: Off
+    {
+        *rcNameID: 101
+        *Command: CmdSelect
+        {
+            *Order: PAGE_SETUP.2
+            *CallbackID: 7
+        }
+    }
+    *Option: On
+    {
+        *rcNameID: 102
+        *Command: CmdSelect
+        {
+            *Order: PAGE_SETUP.2
+            *CallbackID: 8
+        }
+    }
+}
+*Feature: PrintDensity
+{
+    *rcNameID: 103
+    *DefaultOption: Normal
+    *Option: Lightest
+    {
+        *rcNameID: 104
+        *Command: CmdSelect
+        {
+            *Order: JOB_SETUP.1
+            *CallbackID: 9
+        }
+    }
+    *Option: Light
+    {
+        *rcNameID: 105
+        *Command: CmdSelect
+        {
+            *Order: JOB_SETUP.1
+            *CallbackID: 10
+        }
+    }
+    *Option: Normal
+    {
+        *rcNameID: 106
+        *Command: CmdSelect
+        {
+            *Order: JOB_SETUP.1
+            *CallbackID: 11
+        }
+    }
+    *Option: Dark
+    {
+        *rcNameID: 107
+        *Command: CmdSelect
+        {
+            *Order: JOB_SETUP.1
+            *CallbackID: 12
+        }
+    }
+    *Option: Darkest
+    {
+        *rcNameID: 108
+        *Command: CmdSelect
+        {
+            *Order: JOB_SETUP.1
+            *CallbackID: 13
+        }
+    }
+}
 *Command: CmdStartDoc
 {
-    *Order: JOB_SETUP.1
+    *Order: JOB_SETUP.2
     *CallbackID: 1
 }
 *Command: CmdStartPage

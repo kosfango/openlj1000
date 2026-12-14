@@ -9,6 +9,7 @@
 #include "lj1005/firmware.hpp"
 #include "completion_backend.hpp"
 #include "lj1005/pjl.hpp"
+#include "lj1005/density.hpp"
 #include <atomic>
 #include <algorithm>
 #include <array>
@@ -63,7 +64,8 @@ namespace {
         bool active = false;
         bool failed = false;
         std::wstring name;
-        std::string token;
+        std::string token, prefix;
+        bool dataStarted = false;
         std::unique_ptr<Lj1005::CompletionBackend> completion;
     };
 
@@ -138,6 +140,38 @@ namespace {
         return false;
     }
 
+    void BeginData(Port& p, std::optional<unsigned> density) {
+        WriteCommand(p, Lj1005::PjlBeginJob(p.token, density));
+        if (!WaitForStatus(p, true))
+            Fail(ERROR_TIMEOUT);
+        p.dataStarted = true;
+        if (!density)
+            WriteCommand(p, p.prefix); // Legacy JZJZ or caller-supplied RAW data.
+        p.prefix.clear();
+    }
+
+    void WriteDocument(Port& p, std::span<const BYTE> data) {
+        // Merge the renderer's density setting into the monitor's named job.
+        // Entering/exiting ZJS twice can lose the LJ1000's matching EOJ report.
+        static const auto prefixes = [] {
+            std::array<std::string, Lj1005::PrintDensities.size()> values;
+            for (std::size_t i = 0; i < values.size(); ++i)
+                values[i] = Lj1005::DensityPrefix(Lj1005::PrintDensities[i]);
+            return values;
+        }();
+        while (!p.token.empty() && !p.dataStarted && !data.empty()) {
+            p.prefix.push_back(static_cast<char>(data.front()));
+            data = data.subspan(1);
+            auto candidate = std::find_if(prefixes.begin(), prefixes.end(),
+                [&](const auto& prefix) { return prefix.starts_with(p.prefix); });
+            if (candidate == prefixes.end())
+                BeginData(p, std::nullopt);
+            else if (*candidate == p.prefix)
+                BeginData(p, Lj1005::PrintDensities[candidate - prefixes.begin()]);
+        }
+        WriteAll(p, data);
+    }
+
     BOOL WINAPI OpenPortEx(HANDLE instance, HANDLE lowerInstance, LPWSTR name, LPWSTR, PHANDLE out, MONITOR2* lower) {
         if (out)
             *out = nullptr;
@@ -174,6 +208,8 @@ namespace {
                 const bool physical = p.usb && (!doc->pOutputFile || !*doc->pOutputFile);
                 p.failed = false;
                 p.token.clear();
+                p.prefix.clear();
+                p.dataStarted = false;
                 p.completion = Lj1005::CreateCompletionBackend(physical ? p.name : L"FILE:", p.handle, p.lower, printer, job);
                 if (physical) {
                     Lj1005::EnsureFirmware({[&] { return Identify(p); }, LoadFirmware,
@@ -182,9 +218,6 @@ namespace {
                     static std::atomic<unsigned long long> sequence{0};
                     p.token = "ol1000-" + std::to_string(job) + "-" + std::to_string(GetTickCount64()) +
                               "-" + std::to_string(++sequence);
-                    WriteCommand(p, Lj1005::PjlBeginJob(p.token));
-                    if (!WaitForStatus(p, true))
-                        Fail(ERROR_TIMEOUT);
                 }
                 p.active = true;
             }
@@ -206,13 +239,12 @@ namespace {
                 Fail(ERROR_INVALID_PARAMETER);
             if (p.failed)
                 Fail(ERROR_WRITE_FAULT);
-            if (!p.lower.pfnWritePort(p.handle, bytes, size, written)) {
+            try {
+                WriteDocument(p, {bytes, size});
+                *written = size;
+            } catch (...) {
                 p.failed = true;
-                Fail(GetLastError());
-            }
-            if (*written > size || (size && !*written)) {
-                p.failed = true;
-                Fail(ERROR_WRITE_FAULT);
+                throw;
             }
         });
     }
@@ -228,6 +260,8 @@ namespace {
                 // A status failure after submission must not replay the document.
                 finished = false;
                 try {
+                    if (!p.dataStarted)
+                        BeginData(p, std::nullopt);
                     WriteCommand(p, Lj1005::PjlEndJob(p.token));
                     finished = WaitForStatus(p, false);
                 } catch (const std::exception& e) {
