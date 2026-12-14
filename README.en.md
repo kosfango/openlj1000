@@ -1,41 +1,48 @@
-﻿# OpenLJ1000
+# OpenLJ1000
 
-A Windows x64 USB printer driver for the **HP LaserJet 1000**. It uses the original HP USB cable and the standard Windows printer queue. Version 1.1.2 was tested on Windows 10 22H2 x64 with physical hardware.
+Print from Windows x64 applications to an **HP LaserJet 1000** using its original USB cable and the standard Windows print queue. The driver supports A4 and Letter, 300 and 600 dpi, toner saving and five density levels.
 
-[Русский](README.md) · [License](LICENSE)
+**[Download the Windows x64 driver](https://github.com/kosfango/openlj1000/releases/latest)** · [Русский](README.md)
 
-## Build a driver package
+## Installation
 
-This repository contains source code. Supply the original HP LaserJet 1000 firmware file `sihp1000.img` and a code-signing certificate trusted by the target machine. The build verifies the firmware SHA-256 against `6ef9ee2c414dbb3b790f62122b16e952ea7d59b31f82d8699de80f007865677e` and embeds it in the language monitor.
-
-Install Visual Studio 2022 or Build Tools with x64 C++ tools and CMake, the Windows SDK, and WDK tools including Inf2Cat and SignTool. The build uses the signing certificate and private key from `Cert:\CurrentUser\My`. From the repository root, run:
+Download and extract `OpenLJ1000-1.1.3-x64.zip` from the release assets. Connect the printer and turn it on. On a new PC, review **Signing** below. From an elevated 64-bit PowerShell in the extracted folder, run:
 
 ```powershell
-.\scripts\Build.ps1 -Firmware 'C:\HP\sihp1000.img' -SignerThumbprint '<certificate thumbprint>'
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Install.ps1
 ```
 
-The script runs CTest, signs the DLLs, builds the catalog and verifies the package. The resulting INF, catalog, GPD, INI and two DLLs are in `package\`.
+Setup reuses a local firmware image, looks for the original `lj1000hostbased-en.exe` beside the installer or in Downloads, then tries HP's server. It extracts the image without running the old installer, checks its SHA-256 and places it in `%ProgramW6432%\OpenLJ1000`. To install offline, add `-Firmware 'C:\HP\sihp1000.img'` or pass the original English EXE.
 
-## Install and print
+In **Printers & scanners**, select **HP LaserJet 1000 (OpenLJ1000)** and print a test page. If you need to create the queue manually, use **Add a local printer → Use an existing port**, choose the LaserJet 1000 USB port and **Have Disk**, then browse to `package\ol1000.inf`. The first job after power-on loads the firmware.
 
-Connect the printer, turn it on and run this command from an elevated PowerShell window:
+### Signing
+
+The release is signed with the project's own certificate. If local policy allows it, compare the SHA-256 of the supplied public certificate with the value in the release notes. Importing it into the root store grants machine-wide trust. The installer leaves this decision to the administrator.
 
 ```powershell
-pnputil /add-driver ".\package\ol1000.inf" /install
+Get-FileHash .\OpenLJ1000.cer -Algorithm SHA256
+# After checking the fingerprint and deciding to trust the certificate:
+Import-Certificate -FilePath .\OpenLJ1000.cer -CertStoreLocation Cert:\LocalMachine\Root
+Import-Certificate -FilePath .\OpenLJ1000.cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher
 ```
 
-Open **Settings → Devices → Printers & scanners** and select **HP LaserJet 1000 (OpenLJ1000)**. If you need to create the queue manually, use **Add a local printer → Use an existing port**, select the LaserJet 1000 USB port and choose **Have Disk**. Browse to `ol1000.inf` and print a test page.
+## Preferences and removal
 
-The driver supports A4 and Letter, portrait and landscape, and 300 or 600 dpi monochrome printing. Under **Printing preferences → Layout → Advanced**, you can turn on **Toner saving (EconoMode)** or select **Print density** from 1 (lightest) to 5 (darkest). The defaults are EconoMode off and density 3.
+Open **Printing preferences → Layout → Advanced** to change toner saving (default off) and print density (1–5, default 3). Remove the queue in **Printers & scanners**. For a full uninstall, disconnect the printer, remove its queues, remove the driver and package in `printui.exe /s /t2`, then delete the OpenLJ1000 firmware folder under Program Files.
 
-Remove the queue in **Printers & scanners**. To remove the package too, disconnect the printer, remove its queues and open `printui.exe /s /t2`. Select the OpenLJ1000 driver and **Remove driver and driver package**.
+## Build
 
-## Hardware and verification
+Install Visual Studio 2022 or Build Tools with C++ x64 and CMake, the Windows SDK and WDK with Inf2Cat and SignTool. Use a trusted code-signing certificate with a private key in `Cert:\CurrentUser\My`.
 
-The USB cable uses Microsoft's inbox USB printer driver (`03F0:0517`). The INF matches the child device `USBPRINT\Hewlett-Packardhp_La85C5`. Unidrv supplies the raster, which the renderer encodes as ZjStream/JBIG. The language monitor uploads volatile firmware on the first job after power-on and waits for the printer's named PJL job-end report before acknowledging completion.
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\Build.ps1 -SignerThumbprint '<certificate thumbprint>'
+```
 
-Hardware checks covered firmware upload, text and graphics, queue completion, printer removal and reinstallation, and visible density changes. All ten density/EconoMode combinations were checked against captured print data. [Tests](tests/)
+The build resolves the firmware for the USB tests automatically. You can place it in `firmware\sihp1000.img` or pass `-Firmware`. The script runs CTest, signs the modules and catalog, verifies the package and creates the distribution ZIP in `release\`. It can automatically select a single valid local certificate named `CN=HPLJ1000ZJS Test Signing`.
 
-## Credits
+## Hardware and credits
 
-The renderer, protocol code and language monitor derive from Project Benteveo at revision `d45aa971e718b806e19f23627201d17309df9588`. Protocol work builds on foo2zjs and Markus Kuhn's JBIG-KIT. Hangyu's driver served as a reference for the LaserJet 1000. Source is licensed under GPL-2.0-or-later. Supply HP firmware separately. [Project Benteveo](https://github.com/hernandp/OpenHPZJS1005-x64-drv) · [foo2zjs](https://github.com/OpenPrinting/foo2zjs) · [hplj1000x64](https://github.com/hangyu1987/hplj1000x64)
+Printing, Cyrillic text, graphics, density adjustment and queue completion were tested with a real HP LaserJet 1000, USB `03F0:0517`, on Windows 10 22H2 x64. Windows 11 has not been independently tested. Unidrv supplies raster data, the renderer encodes ZjStream/JBIG and the monitor waits for named PJL job completion.
+
+Source is GPL-2.0-or-later. HP firmware is subject to the original HP package terms. The renderer and monitor derive from Project Benteveo (`d45aa971`). Protocol and compression work builds on foo2zjs and Markus Kuhn's JBIG-KIT. Hangyu's driver served as a reference for the LaserJet 1000. [License](LICENSE) · [Benteveo](https://github.com/hernandp/OpenHPZJS1005-x64-drv) · [foo2zjs](https://github.com/OpenPrinting/foo2zjs) · [Hangyu](https://github.com/hangyu1987/hplj1000x64)

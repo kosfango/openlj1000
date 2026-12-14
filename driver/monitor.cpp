@@ -19,7 +19,10 @@
 #include <stdexcept>
 #include <string_view>
 
-extern "C" IMAGE_DOS_HEADER __ImageBase;
+#include <bcrypt.h>
+#include <shlobj.h>
+#include <filesystem>
+#include <fstream>
 
 namespace {
     struct Error {
@@ -41,8 +44,7 @@ namespace {
         catch (const std::bad_alloc&) {
             SetLastError(ERROR_NOT_ENOUGH_MEMORY);
         }
-        catch (const std::exception& error) {
-            OutputDebugStringA(error.what());
+        catch (const std::exception&) {
             SetLastError(ERROR_INVALID_DATA);
         }
         catch (...) {
@@ -95,15 +97,32 @@ namespace {
     }
 
     Lj1005::Bytes LoadFirmware() {
-        const auto module = reinterpret_cast<HMODULE>(&__ImageBase);
-        const auto resource = FindResourceW(module, MAKEINTRESOURCEW(1), RT_RCDATA);
-        if (!resource)
-            Fail(ERROR_RESOURCE_DATA_NOT_FOUND);
-        const auto bytes = SizeofResource(module, resource);
-        const auto data = static_cast<const BYTE*>(LockResource(LoadResource(module, resource)));
-        if (!data || bytes != 114233)
+#ifdef OL1000_TEST_FIRMWARE
+        const std::filesystem::path path = OL1000_TEST_FIRMWARE;
+#else
+        PWSTR directory = nullptr;
+        if (FAILED(SHGetKnownFolderPath(FOLDERID_ProgramFilesX64, 0, nullptr, &directory)))
+            Fail(ERROR_PATH_NOT_FOUND);
+        const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> owner(directory, CoTaskMemFree);
+        const auto path = std::filesystem::path(directory) / L"OpenLJ1000" / L"sihp1000.img";
+#endif
+        std::ifstream stream(path, std::ios::binary | std::ios::ate);
+        if (!stream)
+            Fail(ERROR_FILE_NOT_FOUND);
+        if (stream.tellg() != 114233)
             Fail(ERROR_INVALID_DATA);
-        return {data, data + bytes};
+        Lj1005::Bytes image(114233);
+        stream.seekg(0);
+        if (!stream.read(reinterpret_cast<char*>(image.data()), image.size()))
+            Fail(ERROR_READ_FAULT);
+        constexpr std::array<BYTE, 32> expected{
+            0x6e,0xf9,0xee,0x2c,0x41,0x4d,0xbb,0x3b,0x79,0x0f,0x62,0x12,0x2b,0x16,0xe9,0x52,
+            0xea,0x7d,0x59,0xb3,0x1f,0x82,0xd8,0x69,0x9d,0xe8,0x0f,0x00,0x78,0x65,0x67,0x7e};
+        std::array<BYTE, 32> hash{};
+        if (BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, image.data(),
+                       static_cast<ULONG>(image.size()), hash.data(), static_cast<ULONG>(hash.size())) < 0 || hash != expected)
+            Fail(ERROR_INVALID_DATA);
+        return image;
     }
     void WriteAll(Port& p, std::span<const std::uint8_t> data) {
         for (std::size_t position = 0; position < data.size();) {
@@ -264,10 +283,10 @@ namespace {
                         BeginData(p, std::nullopt);
                     WriteCommand(p, Lj1005::PjlEndJob(p.token));
                     finished = WaitForStatus(p, false);
-                } catch (const std::exception& e) {
-                    OutputDebugStringA(e.what());
+                } catch (const std::exception&) {
+                    finished = false;
                 } catch (const Error&) {
-                    OutputDebugStringA("OpenLJ1000: USB job completion unavailable");
+                    finished = false;
                 }
             }
             auto completion = std::move(p.completion);

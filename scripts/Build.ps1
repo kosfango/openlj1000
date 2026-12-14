@@ -1,10 +1,18 @@
 ﻿param(
-    [Parameter(Mandatory)][string]$Firmware,
-    [Parameter(Mandatory)][ValidatePattern('^[A-Fa-f0-9]{40}$')][string]$SignerThumbprint
+    [string]$Firmware,
+    [ValidatePattern('^[A-Fa-f0-9]{40}$')][string]$SignerThumbprint
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$firmwarePath = (Resolve-Path -LiteralPath $Firmware).Path.Replace('\','/')
+if (!$SignerThumbprint) {
+    $localCerts = @(Get-ChildItem Cert:\CurrentUser\My | Where-Object {
+        $_.Subject -eq 'CN=HPLJ1000ZJS Test Signing' -and $_.HasPrivateKey -and
+        $_.NotBefore -le (Get-Date) -and $_.NotAfter -gt (Get-Date)
+    })
+    if ($localCerts.Count -ne 1) { throw 'Pass -SignerThumbprint with your trusted code-signing certificate thumbprint.' }
+    $SignerThumbprint = $localCerts[0].Thumbprint
+}
+$firmwarePath = (& "$PSScriptRoot\Get-Firmware.ps1" -Firmware $Firmware -Destination (Join-Path $root 'build\firmware\sihp1000.img')).Replace('\','/')
 $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
 function KitTool([string]$relative) {
     $tool = Get-ChildItem $kits -Directory | Where-Object Name -match '^10\.0\.\d+\.\d+$' |
@@ -26,7 +34,7 @@ if (!$cmake) {
 $build = Join-Path $root 'build'
 $sign = KitTool 'x64\signtool.exe'
 $inf2cat = KitTool 'x86\inf2cat.exe'
-Run $cmake @('-S',$root,'-B',$build,'-G','Visual Studio 17 2022','-A','x64',"-DLJ1000_FIRMWARE=$firmwarePath")
+Run $cmake @('-S',$root,'-B',$build,'-G','Visual Studio 17 2022','-A','x64','-DBUILD_TESTING=ON',"-DLJ1000_FIRMWARE=$firmwarePath")
 Run $cmake @('--build',$build,'--config','Release','--parallel')
 Run (Join-Path (Split-Path $cmake) "ctest.exe") @("--test-dir",$build,"-C","Release","--output-on-failure")
 $stage = New-Item -ItemType Directory (Join-Path $build ([guid]::NewGuid().ToString()))
@@ -46,7 +54,42 @@ foreach ($file in Get-ChildItem -LiteralPath $stage.FullName -File) {
     if ($file.Extension -ne '.cat') {
         Run $sign @('verify','/pa','/c',$catalog,$file.FullName)
     }
+}
+$payload = @(Get-ChildItem -LiteralPath $stage.FullName -File)
+foreach ($file in $payload) {
     Copy-Item -LiteralPath $file.FullName -Destination $package.FullName -Force
 }
-Write-Output "Driver package: $($package.FullName)"
+
+$release = [IO.Directory]::CreateDirectory((Join-Path $root 'release'))
+$version = (Select-String -LiteralPath (Join-Path $root 'driver\ol1000.inf') -Pattern 'DriverVer=.+,(\d+\.\d+\.\d+)\.\d+$').Matches[0].Groups[1].Value
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$archivePath = Join-Path $release.FullName "OpenLJ1000-$version-x64.zip"
+$tempArchive = Join-Path $stage.FullName 'release.zip'
+$cert = Get-Item "Cert:\CurrentUser\My\$SignerThumbprint"
+$zip = [IO.Compression.ZipFile]::Open($tempArchive, 'Create')
+try {
+    foreach ($relative in 'Install.ps1','scripts/Get-Firmware.ps1','README.md','README.en.md','LICENSE') {
+        $source = Join-Path $root $relative
+        if ($relative.EndsWith('.ps1')) {
+            $copy = Join-Path $stage.FullName (Split-Path $relative -Leaf)
+            Copy-Item -LiteralPath $source -Destination $copy
+            $signature = Set-AuthenticodeSignature -LiteralPath $copy -Certificate $cert -HashAlgorithm SHA256
+            if ($signature.Status -ne 'Valid') { throw "Script signature failed for $relative ($($signature.Status))." }
+            $source = $copy
+        }
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$source,$relative)
+    }
+    foreach ($file in $payload) {
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,('package/' + $file.Name))
+    }
+    $publicCert = Join-Path $stage.FullName 'OpenLJ1000.cer'
+    [IO.File]::WriteAllBytes($publicCert, $cert.RawData)
+    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$publicCert,'OpenLJ1000.cer')
+} finally {
+    $zip.Dispose()
+}
+Copy-Item -LiteralPath $tempArchive -Destination $archivePath -Force
+foreach ($file in Get-ChildItem -LiteralPath $stage.FullName -File) { Remove-Item -LiteralPath $file.FullName }
+[IO.Directory]::Delete($stage.FullName)
+Write-Output "Driver package: $archivePath"
 

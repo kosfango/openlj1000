@@ -3,6 +3,7 @@
 #pragma once
 #include "protocol.hpp"
 #include <functional>
+#include <span>
 #include <string>
 #include <string_view>
 
